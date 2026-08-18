@@ -17,12 +17,27 @@ import './styles.css';
 const EXPLORE_ENDPOINT = '/api/explore';
 const USAGE_ENDPOINT = '/api/usage';
 
-const formatDate = (iso) =>
-  new Intl.DateTimeFormat('ro-RO', {
-    weekday: 'short',
-    day: '2-digit',
-    month: 'short',
-  }).format(new Date(`${iso}T12:00:00`));
+const dateFormatter = new Intl.DateTimeFormat('ro-RO', {
+  weekday: 'short',
+  day: '2-digit',
+  month: 'short',
+});
+
+const toDate = (iso) => {
+  if (!iso) return null;
+  const date = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const formatDateRange = (startIso, endIso) => {
+  const start = toDate(startIso);
+  const end = toDate(endIso);
+
+  if (start && end) return `${dateFormatter.format(start)} - ${dateFormatter.format(end)}`;
+  if (start) return dateFormatter.format(start);
+  if (end) return dateFormatter.format(end);
+  return 'Data indisponibila';
+};
 
 const formatMoney = (amount, currency) =>
   new Intl.NumberFormat('ro-RO', {
@@ -43,10 +58,12 @@ const durationOptions = [
 ];
 
 function getNights(flight) {
-  if (!flight.outboundDate || !flight.returnDate) return null;
-  const start = new Date(`${flight.outboundDate}T12:00:00`);
-  const end = new Date(`${flight.returnDate}T12:00:00`);
-  return Math.round((end - start) / (24 * 60 * 60 * 1000));
+  const start = toDate(flight.outboundDate);
+  const end = toDate(flight.returnDate);
+  if (!start || !end) return null;
+
+  const nights = Math.round((end - start) / (24 * 60 * 60 * 1000));
+  return Number.isFinite(nights) && nights > 0 ? nights : null;
 }
 
 function toFlightsLink(link) {
@@ -345,7 +362,7 @@ function App() {
                   <h3>{flight.destination}{flight.airport ? ` (${flight.airport})` : ''}</h3>
                   <p>{flight.country} - {flight.airline}</p>
                   <div className="meta-row">
-                    <span><CalendarDays size={15} /> {formatDate(flight.outboundDate)} - {formatDate(flight.returnDate)}</span>
+                    <span><CalendarDays size={15} /> {formatDateRange(flight.outboundDate, flight.returnDate)}</span>
                     {nights && <span>{nights} nopti</span>}
                     <span><Clock3 size={15} /> {flight.duration}</span>
                     <span>{flight.stops}</span>
