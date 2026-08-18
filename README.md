@@ -1,37 +1,30 @@
 # FlyCheck
 
-Site static pentru gasirea destinatiilor ieftine din Google Travel Explore.
+Aplicatie web interna pentru cautarea destinatiilor si zborurilor flexibile prin SerpApi Google Flights.
 
-Utilizatorul alege doar aeroportul/orasul de plecare, numarul de persoane, pretul maxim si durata flexibila a calatoriei. Aplicatia returneaza destinatii din toata lumea pentru urmatoarele 6 luni.
+## Productie
 
-## Live
+- URL final: `https://flight.andern.engineering`
+- Hosting: Vercel
+- Acces: HTTP Basic Auth, inclusiv pentru endpoint-urile `/api`
+- Repository: `https://github.com/plex015/20260623-flycheck`
 
-Aplicatia cu rezultate live ruleaza pe Vercel:
+## Variabile Vercel
 
-https://20260623-flycheck.vercel.app/
+```text
+SERPAPI_KEY=...
+SITE_USERS=utilizator1:parola1,utilizator2:parola2
+```
 
-## Rulare locala
+Foloseste parole lungi, unice, fara virgula sau doua puncte. Variabilele trebuie definite pentru mediul Production si nu se salveaza in Git.
+
+## Publicare
+
+Orice commit pe ramura `main` poate declansa publicarea proiectului Vercel conectat. Domeniul `flight.andern.engineering` se adauga proiectului in Vercel, apoi se configureaza in DNS conform valorii afisate de Vercel.
+
+## Verificare
 
 ```bash
 npm install
-npm run dev
-```
-
-## Rezultate live
-
-Google Flights nu are API public direct pentru site-uri statice. Aplicatia foloseste SerpApi Google Travel Explore API (`engine=google_travel_explore`) ca intermediar pentru rezultate live.
-
-Cheia API nu se pune in frontend. Trebuie setata pe server ca variabila de mediu:
-
-```bash
-SERPAPI_KEY=cheia_ta
-```
-
-Pe GitHub Pages aplicatia ramane in mod demo, fiindca GitHub Pages nu ruleaza endpoint-uri `/api`. Pentru live, publica repo-ul pe Vercel sau Netlify si seteaza `SERPAPI_KEY` in Environment Variables.
-
-## Publicare GitHub Pages
-
-```bash
 npm run build
-npm run deploy
 ```

@@ -36,63 +36,10 @@ const formatDuration = (minutes) => {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
-
-const addDays = (date, days) => {
-  const next = new Date(`${date}T12:00:00`);
-  next.setDate(next.getDate() + days);
-  return next.toISOString().slice(0, 10);
-};
-
 const durationOptions = [
   { value: '1', label: 'Weekend', note: '2-4 nopti' },
   { value: '2', label: 'O saptamana', note: '5-8 nopti' },
   { value: '3', label: 'Doua saptamani', note: '10-16 nopti' },
-];
-
-const sampleFlights = [
-  {
-    id: 'demo-lis',
-    price: 96,
-    currency: 'EUR',
-    destination: 'Lisabona',
-    country: 'Portugalia',
-    airport: 'LIS',
-    outboundDate: addDays(todayIso(), 19),
-    returnDate: addDays(todayIso(), 23),
-    airline: 'Wizz Air',
-    duration: '4h 10m',
-    stops: 'Direct',
-    bookingUrl: 'https://www.google.com/travel/explore',
-  },
-  {
-    id: 'demo-ath',
-    price: 121,
-    currency: 'EUR',
-    destination: 'Atena',
-    country: 'Grecia',
-    airport: 'ATH',
-    outboundDate: addDays(todayIso(), 38),
-    returnDate: addDays(todayIso(), 45),
-    airline: 'Aegean',
-    duration: '1h 35m',
-    stops: 'Direct',
-    bookingUrl: 'https://www.google.com/travel/explore',
-  },
-  {
-    id: 'demo-tok',
-    price: 548,
-    currency: 'EUR',
-    destination: 'Tokyo',
-    country: 'Japonia',
-    airport: 'NRT',
-    outboundDate: addDays(todayIso(), 93),
-    returnDate: addDays(todayIso(), 107),
-    airline: 'Qatar Airways',
-    duration: '16h 20m',
-    stops: '1 stop',
-    bookingUrl: 'https://www.google.com/travel/explore',
-  },
 ];
 
 function getNights(flight) {
@@ -189,10 +136,10 @@ function App() {
     currency: 'EUR',
     travelDurations: ['1', '2', '3'],
   });
-  const [flights, setFlights] = useState(sampleFlights);
+  const [flights, setFlights] = useState([]);
   const [progress, setProgress] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
-  const [notice, setNotice] = useState('Mod demo pana cand site-ul este publicat pe o platforma cu endpoint serverless.');
+  const [notice, setNotice] = useState('Alege criteriile si porneste cautarea live.');
   const [controller, setController] = useState(null);
   const [usage, setUsage] = useState(null);
   const [usageNotice, setUsageNotice] = useState('Apasa refresh pentru quota SerpApi.');
@@ -210,11 +157,6 @@ function App() {
   const searchCost = settings.travelDurations.length * 7;
 
   const refreshUsage = async () => {
-    if (window.location.hostname.endsWith('github.io')) {
-      setUsageNotice('Quota live este disponibila pe Vercel, nu pe GitHub Pages.');
-      return;
-    }
-
     setIsUsageLoading(true);
     try {
       const nextUsage = await fetchUsage();
@@ -248,12 +190,6 @@ function App() {
   const runSearch = async (event) => {
     event.preventDefault();
     setProgress(null);
-
-    if (window.location.hostname.endsWith('github.io')) {
-      setFlights(sampleFlights.filter((flight) => flight.price <= Number(settings.maxPrice)));
-      setNotice('GitHub Pages nu poate rula API serverless. Publica pe Vercel/Netlify cu SERPAPI_KEY pentru rezultate live.');
-      return;
-    }
 
     const activeController = new AbortController();
     setController(activeController);
