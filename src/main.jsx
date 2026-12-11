@@ -15,6 +15,7 @@ import './styles.css';
 
 const EXPLORE_ENDPOINT = '/api/explore';
 const USAGE_ENDPOINT = '/api/usage';
+const INSIGHTS_ENDPOINT = '/api/insights';
 const CACHE_PREFIX = 'flycheck-cache:';
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -176,6 +177,53 @@ async function fetchUsage(signal) {
   return data;
 }
 
+async function fetchInsights(payload) {
+  const cacheKey = `insights:${JSON.stringify(payload)}`;
+  const cached = readCache(cacheKey);
+  if (cached) return cached;
+
+  const response = await fetch(INSIGHTS_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || data.error) throw new Error(data.error || `API ${response.status}`);
+  writeCache(cacheKey, data);
+  return data;
+}
+
+const PRICE_LEVELS = {
+  low: { label: 'Super ofertă: preț sub normal', tone: 'low' },
+  typical: { label: 'Preț normal', tone: 'typical' },
+  high: { label: 'Preț peste normal', tone: 'high' },
+};
+
+function InsightBox({ insight }) {
+  if (!insight) return null;
+  if (insight.loading) return <div className="insight-box">Verific prețul față de normal...</div>;
+  if (insight.error) return <div className="insight-box high">{insight.error}</div>;
+
+  const data = insight.data;
+  const level = PRICE_LEVELS[data.priceLevel] || { label: 'Google nu are încă un istoric pentru ruta asta', tone: 'typical' };
+  const [low, high] = data.typicalRange || [];
+  const mid = low && high ? (low + high) / 2 : null;
+  const diff = mid && data.lowestPrice ? Math.round(((data.lowestPrice - mid) / mid) * 100) : null;
+
+  return (
+    <div className={`insight-box ${level.tone}`}>
+      <strong>{level.label}</strong>
+      {data.lowestPrice && <span>Acum: {formatMoney(data.lowestPrice, data.currency)}</span>}
+      {low && high && <span>De obicei: {formatMoney(low, data.currency)} - {formatMoney(high, data.currency)}</span>}
+      {diff !== null && diff !== 0 && (
+        <span>{diff < 0 ? `cu ${Math.abs(diff)}% sub` : `cu ${diff}% peste`} mijlocul intervalului obișnuit</span>
+      )}
+      {data.historyMin && <span>Minimul recent: {formatMoney(data.historyMin, data.currency)}</span>}
+      <a href={data.flightsUrl} target="_blank" rel="noreferrer">Deschide în Google Flights</a>
+    </div>
+  );
+}
+
 function App() {
   const [settings, setSettings] = useState({
     departure: 'OTP',
@@ -193,6 +241,8 @@ function App() {
   const [usage, setUsage] = useState(null);
   const [usageNotice, setUsageNotice] = useState('Apasa refresh pentru quota SerpApi.');
   const [isUsageLoading, setIsUsageLoading] = useState(false);
+  const [insights, setInsights] = useState({});
+  const [route, setRoute] = useState({ arrival: '', outboundDate: '', returnDate: '' });
 
   const visibleFlights = useMemo(
     () => flights.filter((flight) => flight.price <= Number(settings.maxPrice)),
@@ -262,6 +312,33 @@ function App() {
       setIsSearching(false);
       setController(null);
     }
+  };
+
+  const checkInsight = async (key, payload) => {
+    setInsights((current) => ({ ...current, [key]: { loading: true } }));
+    try {
+      const data = await fetchInsights(payload);
+      setInsights((current) => ({ ...current, [key]: { data } }));
+      refreshUsage();
+    } catch (error) {
+      setInsights((current) => ({ ...current, [key]: { error: error.message } }));
+    }
+  };
+
+  const basePayload = () => ({
+    departure: settings.departure.trim().toUpperCase(),
+    adults: Number(settings.adults),
+    currency: settings.currency,
+  });
+
+  const checkRoute = (event) => {
+    event.preventDefault();
+    checkInsight('route', {
+      ...basePayload(),
+      arrival: route.arrival.trim().toUpperCase(),
+      outboundDate: route.outboundDate,
+      returnDate: route.returnDate,
+    });
   };
 
   const stopSearch = () => {
@@ -390,6 +467,34 @@ function App() {
           <div className="count-pill">{visibleFlights.length}</div>
         </div>
 
+        <form className="route-check" onSubmit={checkRoute}>
+          <p className="eyebrow">Verifică o rută anume față de normal (1 credit)</p>
+          <div className="route-grid">
+            <input
+              value={route.arrival}
+              onChange={(event) => setRoute((current) => ({ ...current, arrival: event.target.value }))}
+              maxLength={3}
+              placeholder="Destinație: BGY, MXP, FCO..."
+              required
+            />
+            <input
+              type="date"
+              value={route.outboundDate}
+              onChange={(event) => setRoute((current) => ({ ...current, outboundDate: event.target.value }))}
+              required
+            />
+            <input
+              type="date"
+              value={route.returnDate}
+              onChange={(event) => setRoute((current) => ({ ...current, returnDate: event.target.value }))}
+              required
+            />
+            <button type="submit" disabled={insights.route?.loading}>Verifică</button>
+          </div>
+          <small>Pleacă din {settings.departure || '-'}, pentru {settings.adults} adulți, în {settings.currency}.</small>
+          <InsightBox insight={insights.route} />
+        </form>
+
         <div className="notice">
           <span>{notice}</span>
           {progress && <strong>{progress.completed}/{progress.total}</strong>}
@@ -429,6 +534,21 @@ function App() {
                       {isBelowAverage && <strong>Sub medie cu {formatMoney(savings, flight.currency)}</strong>}
                     </div>
                   )}
+                  {flight.airport && flight.outboundDate && flight.returnDate && !insights[flight.id] && (
+                    <button
+                      type="button"
+                      className="insight-button"
+                      onClick={() => checkInsight(flight.id, {
+                        ...basePayload(),
+                        arrival: flight.airport,
+                        outboundDate: flight.outboundDate,
+                        returnDate: flight.returnDate,
+                      })}
+                    >
+                      Cât e față de normal? (1 credit)
+                    </button>
+                  )}
+                  <InsightBox insight={insights[flight.id]} />
                 </div>
                 <div className="link-stack">
                   <a className="open-link" href={flight.bookingUrl} target="_blank" rel="noreferrer" title="Deschide zborul in Google Flights">
