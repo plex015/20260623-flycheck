@@ -148,6 +148,50 @@ async function fetchRouteFallback({ departure, adults, currency, maxPrice, trave
     .sort((a, b) => Number(a.flight_price) - Number(b.flight_price));
 }
 
+const EXPLORE_DURATION_BY_UI_VALUE = { 1: '1', 2: '2', 3: '3' };
+
+function normalizeExploreDestinations(destinations) {
+  return (destinations || [])
+    .filter((item) => Number(item.flight_price) > 0)
+    .map((item) => ({
+      destination_id: item.destination_id,
+      name: item.name,
+      country: item.country,
+      destination_airport: { code: item.destination_airport?.code || '' },
+      start_date: item.start_date,
+      end_date: item.end_date,
+      flight_price: item.flight_price,
+      average_price: null,
+      discount_percentage: null,
+      flight_duration: item.flight_duration,
+      number_of_stops: item.number_of_stops,
+      airline: item.airline,
+      airline_code: item.airline_code,
+      link: item.link || 'https://www.google.com/travel/explore',
+      thumbnail: item.thumbnail,
+    }));
+}
+
+async function fetchTravelExplore({ departure, adults, currency, maxPrice, travelDuration }) {
+  const params = new URLSearchParams({
+    engine: 'google_travel_explore',
+    api_key: process.env.SERPAPI_KEY,
+    departure_id: departure,
+    type: '1',
+    month: '0',
+    travel_duration: EXPLORE_DURATION_BY_UI_VALUE[travelDuration] || '2',
+    travel_mode: '1',
+    adults: String(adults),
+    currency,
+    max_price: String(maxPrice),
+    hl: 'ro',
+    gl: 'ro',
+  });
+  const { serpResponse, data } = await fetchSerpApi(params);
+  if (!serpResponse.ok || data.error) return { error: data.error || `SerpApi HTTP ${serpResponse.status}`, destinations: [] };
+  return { destinations: normalizeExploreDestinations(data.destinations) };
+}
+
 export default async function handler(request, response) {
   if (request.method !== 'POST') {
     sendJson(response, 405, { error: 'Metoda nepermisa.' });
@@ -184,8 +228,6 @@ export default async function handler(request, response) {
       outbound_date: nextTwelveMonthsWindow(),
     };
 
-    const minimalAttempt = { ...baseParams, type: '1', adults: String(adults) };
-
     const attempts = [
       {
         ...baseParams,
@@ -194,13 +236,6 @@ export default async function handler(request, response) {
         travel_duration: DEALS_DURATION_BY_UI_VALUE[travelDuration] || travelDuration,
         max_price: String(maxPrice),
       },
-      {
-        ...baseParams,
-        type: '1',
-        adults: String(adults),
-        max_price: String(maxPrice),
-      },
-      minimalAttempt,
     ];
 
     let lastData = null;
@@ -225,7 +260,7 @@ export default async function handler(request, response) {
         sendJson(response, 200, {
           destinations,
           source: 'google_flights_deals',
-          fallback: attempt === minimalAttempt ? 'minimal' : 'filtered',
+          fallback: 'filtered',
           ...(debug
             ? {
                 debug: {
@@ -242,6 +277,18 @@ export default async function handler(request, response) {
 
       usedAttempt = attempt;
     }
+
+    const explore = await fetchTravelExplore({ departure, adults, currency, maxPrice, travelDuration });
+    if (explore.destinations.length) {
+      sendJson(response, 200, {
+        destinations: explore.destinations,
+        source: 'google_travel_explore',
+        fallback: 'explore',
+        ...(debug ? { attempts: errors } : {}),
+      });
+      return;
+    }
+    if (explore.error) errors.push(explore.error);
 
     if (lastData?.error || !lastData) {
       const routeFallback = !allowFallback ? [] : await fetchRouteFallback({
