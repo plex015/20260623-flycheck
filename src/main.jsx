@@ -4,7 +4,6 @@ import {
   CalendarDays,
   ChevronRight,
   CircleDollarSign,
-  Clock3,
   Globe2,
   Plane,
   RefreshCcw,
@@ -16,6 +15,31 @@ import './styles.css';
 
 const EXPLORE_ENDPOINT = '/api/explore';
 const USAGE_ENDPOINT = '/api/usage';
+const CACHE_PREFIX = 'flycheck-cache:';
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+function readCache(key) {
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + key);
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || Date.now() - entry.savedAt > CACHE_TTL_MS) {
+      localStorage.removeItem(CACHE_PREFIX + key);
+      return null;
+    }
+    return entry.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(key, data) {
+  try {
+    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ savedAt: Date.now(), data }));
+  } catch {
+    // cache-ul este optional
+  }
+}
 
 const dateFormatter = new Intl.DateTimeFormat('ro-RO', {
   weekday: 'short',
@@ -46,11 +70,6 @@ const formatMoney = (amount, currency) =>
     maximumFractionDigits: 0,
   }).format(amount);
 
-const formatDuration = (minutes) => {
-  if (!minutes) return 'Durata indisponibila';
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-};
-
 const durationOptions = [
   { value: '1', label: 'Weekend', note: '2-4 nopti' },
   { value: '2', label: 'O saptamana', note: '5-8 nopti' },
@@ -75,6 +94,8 @@ function extractDestination(destination, settings, durationValue) {
   return {
     id: `${durationValue}-${destination.destination_id || destination.name}-${destination.start_date}-${destination.flight_price}`,
     price: Number(destination.flight_price),
+    averagePrice: Number(destination.average_price) || null,
+    discountPercentage: Number(destination.discount_percentage) || null,
     currency: settings.currency,
     destination: destination.name || 'Destinatie',
     country: destination.country || 'Oriunde',
@@ -82,8 +103,6 @@ function extractDestination(destination, settings, durationValue) {
     outboundDate: destination.start_date,
     returnDate: destination.end_date,
     airline: destination.airline || 'Google Flights',
-    duration: formatDuration(destination.flight_duration),
-    stops: destination.number_of_stops === 0 ? 'Direct' : `${destination.number_of_stops || 0} stop`,
     bookingUrl: toFlightsLink(destination.link),
     exploreUrl: destination.link || 'https://www.google.com/travel/explore',
     durationBucket: durationValue,
@@ -91,22 +110,30 @@ function extractDestination(destination, settings, durationValue) {
 }
 
 async function fetchExploreDestinations(settings, travelDuration, signal) {
-  const response = await fetch(EXPLORE_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      departure: settings.departure.trim().toUpperCase(),
-      people: Number(settings.people),
-      currency: settings.currency,
-      maxPrice: Number(settings.maxPrice),
-      travelDuration,
-    }),
-    signal,
-  });
+  const payload = {
+    departure: settings.departure.trim().toUpperCase(),
+    adults: Number(settings.adults),
+    currency: settings.currency,
+    maxPrice: Number(settings.maxPrice),
+    travelDuration,
+    allowFallback: Boolean(settings.allowFallback),
+  };
+  const cacheKey = JSON.stringify(payload);
+  let data = readCache(cacheKey);
 
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || `API ${response.status}`);
-  if (data.error) throw new Error(data.error);
+  if (!data) {
+    const response = await fetch(EXPLORE_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+
+    data = await response.json();
+    if (!response.ok) throw new Error(data.error || `API ${response.status}`);
+    if (data.error) throw new Error(data.error);
+    writeCache(cacheKey, data);
+  }
 
   return (data.destinations || [])
     .map((destination) => extractDestination(destination, settings, travelDuration))
@@ -140,6 +167,10 @@ async function scanExplore(settings, onProgress, signal) {
 
 async function fetchUsage(signal) {
   const response = await fetch(USAGE_ENDPOINT, { signal });
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('Cota SerpApi este disponibilă după publicarea pe Vercel.');
+  }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || `API ${response.status}`);
   return data;
@@ -148,10 +179,11 @@ async function fetchUsage(signal) {
 function App() {
   const [settings, setSettings] = useState({
     departure: 'OTP',
-    people: 2,
+    adults: 2,
     maxPrice: 250,
     currency: 'EUR',
-    travelDurations: ['1', '2', '3'],
+    travelDurations: ['2'],
+    allowFallback: false,
   });
   const [flights, setFlights] = useState([]);
   const [progress, setProgress] = useState(null);
@@ -167,11 +199,16 @@ function App() {
     [flights, settings.maxPrice],
   );
 
+  const belowAverageCount = useMemo(
+    () => visibleFlights.filter((flight) => flight.averagePrice && flight.price < flight.averagePrice).length,
+    [visibleFlights],
+  );
+
   const update = (key, value) => {
     setSettings((current) => ({ ...current, [key]: value }));
   };
 
-  const searchCost = settings.travelDurations.length * 7;
+  const searchCost = settings.travelDurations.length * (settings.allowFallback ? 7 : 3);
 
   const refreshUsage = async () => {
     setIsUsageLoading(true);
@@ -240,7 +277,7 @@ function App() {
           <div className="brand-mark"><Plane size={24} /></div>
           <div>
             <h1>FlyCheck</h1>
-            <p>Alegi doar plecarea. FlyCheck gaseste destinatii din toata lumea sub buget.</p>
+            <p>Instrument intern Andern pentru identificarea rapidă a tarifelor minime și a ofertelor sub media pieței.</p>
           </div>
         </div>
 
@@ -257,11 +294,11 @@ function App() {
 
           <div className="field-grid">
             <label>
-              <span><Users size={16} /> Persoane</span>
-              <input type="number" min="1" max="9" value={settings.people} onChange={(event) => update('people', event.target.value)} />
+              <span><Users size={16} /> Adulți</span>
+              <input type="number" min="1" max="9" value={settings.adults} onChange={(event) => update('adults', event.target.value)} />
             </label>
             <label>
-              <span><CircleDollarSign size={16} /> Pret maxim</span>
+              <span><CircleDollarSign size={16} /> Preț maxim</span>
               <input type="number" min="1" value={settings.maxPrice} onChange={(event) => update('maxPrice', event.target.value)} />
             </label>
           </div>
@@ -291,10 +328,20 @@ function App() {
             ))}
           </div>
 
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600 }}>
+            <input
+              type="checkbox"
+              checked={settings.allowFallback}
+              onChange={(event) => update('allowFallback', event.target.checked)}
+              style={{ width: 18, height: 18 }}
+            />
+            Dacă nu găsește oferte, caută și rute fixe (Bergamo, Roma, Atena, Viena), +4 credite
+          </label>
+
           <div className="actions">
             <button type="submit" disabled={isSearching}>
               <Search size={18} />
-              Cauta oriunde
+              Caută tarife minime
             </button>
             {isSearching && (
               <button type="button" className="ghost" onClick={stopSearch}>
@@ -325,7 +372,7 @@ function App() {
           </div>
 
           <p>{usageNotice}</p>
-          <small>O cautare curenta consuma estimativ {searchCost} searches.</small>
+          <small>O căutare consumă cel mult {searchCost} credite; căutările repetate în 12 ore vin din cache, gratuit.</small>
           {usage && (
             <small>
               Mai incap aproximativ {Math.floor(usage.monthLeft / searchCost)} cautari ca aceasta luna asta.
@@ -337,8 +384,8 @@ function App() {
       <section className="results-panel">
         <div className="results-header">
           <div>
-            <p className="eyebrow">Urmatoarele 6 luni</p>
-            <h2>Destinatii sub {formatMoney(Number(settings.maxPrice), settings.currency)}</h2>
+            <p className="eyebrow">Urmatoarele 12 luni</p>
+            <h2>Tarife minime sub {formatMoney(Number(settings.maxPrice), settings.currency)}</h2>
           </div>
           <div className="count-pill">{visibleFlights.length}</div>
         </div>
@@ -348,15 +395,26 @@ function App() {
           {progress && <strong>{progress.completed}/{progress.total}</strong>}
         </div>
 
+          {visibleFlights.length > 0 && (
+            <p className="market-note">
+              {belowAverageCount
+                ? `${belowAverageCount} oferte sunt sub prețul mediu afișat de Google Flights.`
+                : 'Nicio ofertă nu are momentan un preț mediu comparabil disponibil.'}
+            </p>
+          )}
+
         <div className="flight-list">
           {visibleFlights.map((flight) => {
             const nights = getNights(flight);
+            const savings = flight.averagePrice ? flight.averagePrice - flight.price : null;
+            const isBelowAverage = savings && savings > 0;
 
             return (
               <article className="flight-card" key={flight.id}>
                 <div className="price-block">
+                  <span>Preț minim</span>
                   <strong>{formatMoney(flight.price, flight.currency)}</strong>
-                  <span>{settings.people} pers.</span>
+                  <span>{settings.adults} adulți</span>
                 </div>
                 <div className="flight-main">
                   <h3>{flight.destination}{flight.airport ? ` (${flight.airport})` : ''}</h3>
@@ -364,9 +422,13 @@ function App() {
                   <div className="meta-row">
                     <span><CalendarDays size={15} /> {formatDateRange(flight.outboundDate, flight.returnDate)}</span>
                     {nights && <span>{nights} nopti</span>}
-                    <span><Clock3 size={15} /> {flight.duration}</span>
-                    <span>{flight.stops}</span>
                   </div>
+                  {flight.averagePrice && (
+                    <div className={isBelowAverage ? 'market-comparison positive' : 'market-comparison'}>
+                      <span>Preț mediu: {formatMoney(flight.averagePrice, flight.currency)}</span>
+                      {isBelowAverage && <strong>Sub medie cu {formatMoney(savings, flight.currency)}</strong>}
+                    </div>
+                  )}
                 </div>
                 <div className="link-stack">
                   <a className="open-link" href={flight.bookingUrl} target="_blank" rel="noreferrer" title="Deschide zborul in Google Flights">

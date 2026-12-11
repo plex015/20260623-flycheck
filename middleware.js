@@ -1,3 +1,5 @@
+import { next } from '@vercel/functions';
+
 const unauthorized = () =>
   new Response('Autentificare necesara.', {
     status: 401,
@@ -17,6 +19,16 @@ function decodeCredentials(header) {
   } catch {
     return null;
   }
+}
+
+function safeEqual(a, b) {
+  const left = String(a);
+  const right = String(b);
+  let diff = left.length ^ right.length;
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    diff |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0);
+  }
+  return diff === 0;
 }
 
 function configuredUsers() {
@@ -46,8 +58,7 @@ export default function middleware(request) {
 
   const credentials = decodeCredentials(request.headers.get('authorization'));
   const allowed = credentials && users.some(
-    (user) => user.username === credentials.username && user.password === credentials.password,
+    (user) => safeEqual(user.username, credentials.username) & safeEqual(user.password, credentials.password),
   );
   return allowed ? next() : unauthorized();
 }
-import { next } from '@vercel/functions';

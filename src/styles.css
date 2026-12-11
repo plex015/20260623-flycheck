@@ -68,6 +68,20 @@ h1 {
   line-height: 1.45;
 }
 
+.brand-row::after {
+  content: 'INTERN ANDERN';
+  display: inline-flex;
+  margin-left: auto;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  padding: 6px 9px;
+  color: #fca311;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
 .controls {
   display: grid;
   gap: 16px;
@@ -328,6 +342,13 @@ h2 {
   gap: 4px;
 }
 
+.price-block > span:first-child {
+  color: #687386;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
 .price-block strong {
   color: #0f766e;
   font-size: 26px;
@@ -370,6 +391,26 @@ h2 {
   padding: 3px 8px;
   border-radius: 5px;
   background: #f1f4f8;
+}
+
+.market-note {
+  margin: -4px 0 18px;
+  color: #4a5568;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.market-comparison {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  color: #687386;
+  font-size: 13px;
+}
+
+.market-comparison.positive strong {
+  color: #087f5b;
 }
 
 .link-stack {
@@ -443,6 +484,10 @@ h2 {
 
   h2 {
     font-size: 24px;
+  }
+
+  .brand-row::after {
+    display: none;
   }
 
   .link-stack,
